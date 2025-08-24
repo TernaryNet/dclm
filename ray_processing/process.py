@@ -57,6 +57,7 @@ def parse_args():
     parser.add_argument("--overwrite", action="store_true", help="If set to true, will overwrite results.")
     parser.add_argument("--ray_address", type=str, default="localhost:6379")
     parser.add_argument("--num_shards", type=int, default=None, help="Run on the first number of shards (for debugging)")
+    parser.add_argument("--start_shard", type=int, default=0, help="start with this shards (for debugging)")
     parser.add_argument(
         "--ignore_failures", action="store_true", help="Skip steps if there are partial failures. Use sparingly."
     )
@@ -71,6 +72,7 @@ def parse_args():
 def process_local_chunk(
     config_data, raw_data_dirpath, jsonl_relpath, source_name, base_output_path, workers, overwrite
 ):
+    print(f"process_single_file({config_data.keys()=},{raw_data_dirpath=},{jsonl_relpath=},{source_name=},{base_output_path=},)")
     try:
         _, _, pages_in, pages_out = process_single_file(
             config_data=config_data,
@@ -94,9 +96,9 @@ def to_iterator(obj_ids, batch_size=100):
             yield ray.get(d)
 
 
-def list_shard_files(data_dirpath, num_shards=None, shard_list_file=None, shard_list_filters=None):
+def list_shard_files(data_dirpath, num_shards=None, shard_list_file=None, shard_list_filters=None, start_shard=0):
 
-    assert bool(shard_list_file) ^ bool(data_dirpath), "Either shard_list_file or data_dirpath must be provided, but not both."
+    assert bool(shard_list_file) or bool(data_dirpath), "Either shard_list_file or data_dirpath must be provided."
 
     if shard_list_file is not None:
         with open(shard_list_file, "r") as f:
@@ -111,7 +113,9 @@ def list_shard_files(data_dirpath, num_shards=None, shard_list_file=None, shard_
                        if all(s not in x.key for s in ['/stats/', 'global_stats.jsonl'])]
 
     if num_shards is not None:
-        shard_files = shard_files[:num_shards]
+        shard_files = shard_files[start_shard:num_shards]
+    else:
+        shard_files = shard_files[start_shard:]
 
     if shard_list_filters is not None:
         shard_files = [s for s in shard_files if any(f in s for f in shard_list_filters)]
@@ -131,13 +135,18 @@ if __name__ == "__main__":
         ), f"{json_path} already exists. Try changing --readable_name or deleting the existing file."
 
     source_refs = None
+    print(f"{args.source_ref_paths=}")
     if args.source_ref_paths is not None:
         source_ref_paths = [p.strip() for paths in args.source_ref_paths for p in paths.split(",") if p.strip()]
+        print(f"{source_ref_paths=}")
         source_refs = [get_source_ref(s) for s in source_ref_paths]
         assert len(source_refs) == 1, "For now only one source is supported"
         args.raw_data_dirpath = source_refs[0]["dataset_url"]
     else:
-        source_refs = [get_source_ref_by_key(args.raw_data_dirpath, "dataset_url")]
+        source_refs = [get_source_ref_by_key(args.raw_data_dirpath, "dataset_url", )]
+
+    print(f"{source_refs=}")
+    print(f"{args.raw_data_dirpath=}")
 
     if args.ray_use_working_dir:
         ray.init(address=args.ray_address, runtime_env={"working_dir": "./", "excludes": ["tests/"]})
@@ -146,9 +155,11 @@ if __name__ == "__main__":
 
     config_path = args.config_path
     output_dir = args.output_dir
+    print(f"{output_dir=}")
     source_name = args.source_name
     config_name = os.path.basename(config_path).split(".")[0]
     base_output_path = os.path.join(output_dir, config_name)
+    # print(f"{args=}")
 
     # Collect the global stats file, which is used to record / resume a data processing pipeline
     global_stats_path = os.path.join(base_output_path, "global_stats.jsonl")
@@ -163,6 +174,9 @@ if __name__ == "__main__":
     with open(config_path, "r") as yaml_file:
         config_data = safe_load(yaml_file)
         config_data = {v["source"]: v for v in config_data}
+    
+    print(f"{config_data=}")
+
     source_data = config_data[source_name]
     steps = source_data["steps"]
 
@@ -183,11 +197,17 @@ if __name__ == "__main__":
     true_start = time.time()
     working_dir = args.raw_data_dirpath
     overwrite = args.overwrite
+    print(f"{working_dir=}")
+    print(f"{chunks=}")
 
     for i, c in enumerate(chunks):
         chunk_start = time.time()
         step_name = LOCAL_CHUNK if c == LOCAL_CHUNK else c["func"]
         resumed_chunk = False
+
+        # Retrieve the list of files before processing a chunk (in case of deletions)
+        shard_files = list_shard_files(working_dir, num_shards=args.num_shards, shard_list_file=args.shard_list_file, start_shard=args.start_shard)
+        shard_extension = os.path.splitext(shard_files[0])[-1][1:]
 
         # If chunk has already been processed according to global stats, then skip it
         if i < len(global_stats) and step_name == global_stats[i]["name"]:
@@ -205,9 +225,6 @@ if __name__ == "__main__":
                 resumed_chunk = True
                 working_dir = global_stats[i - 1]["working_dir"] if i > 0 else working_dir
 
-        # Retrieve the list of files before processing a chunk (in case of deletions)
-        shard_files = list_shard_files(working_dir, args.num_shards, args.shard_list_file)
-        shard_extension = os.path.splitext(shard_files[0])[-1][1:]
         print(f"Starting chunk {i} with name {step_name}, # of input jsonls = {len(shard_files)}")
 
         if resumed_chunk:
@@ -217,6 +234,7 @@ if __name__ == "__main__":
         if c == LOCAL_CHUNK:
             ret = []
             for idx, jsonl_relpath in enumerate(shard_files):
+                print(f"Processing shard({idx}): {jsonl_relpath}")
                 ret.append(
                     process_local_chunk.options(num_cpus=args.ray_num_cpus).remote(
                         config_data, working_dir, jsonl_relpath, source_name, base_output_path, args.workers, overwrite
