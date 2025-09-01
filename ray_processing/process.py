@@ -294,7 +294,7 @@ if __name__ == "__main__":
             kwargs = {k: v for k, v in step.items() if k not in ["func"]}
 
             # Assumption: Global functions will return a working directory
-            working_dir = GLOBAL_FUNCTIONS[step["func"]](working_dir, shard_files, base_output_path, **kwargs)
+            working_dir = GLOBAL_FUNCTIONS[step["func"]](args.raw_data_dirpath, shard_files, base_output_path, **kwargs)
             global_stats.append({"name": step["func"], "secs": time.time() - chunk_start, "working_dir": working_dir})
 
             # If the last step and working_dir is not already the desired base_output_path, make sure to sync

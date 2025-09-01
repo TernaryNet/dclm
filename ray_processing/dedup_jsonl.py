@@ -215,6 +215,7 @@ def dedup_jsonl(
 
     ray.init(ignore_reinit_error=True)
 
+    using_S3 = "s3://" in input_dir
     input_overlap = input_dir.replace("s3://", "")
     input_dir_strip = input_dir.rstrip("/")
 
@@ -245,13 +246,15 @@ def dedup_jsonl(
             except KeyError:
                 print("No files exist")
                 exit(1)
-    else:
+    elif using_S3:
         input_paths = [f"s3://{input_dir_strip.replace('s3://','')}/{b}" for b in shard_files]
+    else:
+        input_paths = [f"{input_dir_strip}/{b}" for b in shard_files]
 
     input_paths = [p for p in input_paths if all(s not in p for s in ["/stats/", "global_stats.jsonl"])]
 
     ctx = DataContext.get_current()
-    ctx.execution_options.resource_limits.object_store_memory = float("inf")
+    # ctx.execution_options.resource_limits.object_store_memory = float("inf")
     ctx.use_push_based_shuffle = True
     ray.data.DataContext.get_current().execution_options.verbose_progress = True
 
@@ -278,13 +281,15 @@ def dedup_jsonl(
     ds = ray.data.read_binary_files(input_paths, include_paths=True).map_batches(
         tar_to_entries, batch_size=1, fn_kwargs=tar_to_entries_dict
     )
+
     exc = None
     ds_stats = None
     try:
         get_dupe_rows_point = lambda g: get_dupe_rows(g, selection_key, selection_reverse)
         ds = ds.groupby("uid").map_groups(get_dupe_rows_point, batch_format="numpy").materialize()
         drop_dupe_rows_point = lambda g: drop_dupe_rows(g, working_dir, content_key, input_overlap, local_stats_dir)
-        ds = ds.groupby("s3_filename").map_groups(drop_dupe_rows_point, batch_format="numpy")  # Second sort
+        if using_S3:
+            ds = ds.groupby("s3_filename").map_groups(drop_dupe_rows_point, batch_format="numpy")  # Second sort
         # what if a file has no duplicates? then may not be processed above, so we do a sync below
 
         ds_final = ds.materialize()
@@ -314,9 +319,10 @@ def dedup_jsonl(
         return working_dir
     else:
         # careful: below sync assumes input_dir is not the original
-        sync_list = ["aws", "s3", "sync", working_dir, input_dir]
-        process = subprocess.Popen(sync_list)
-        process.wait()
+        if using_S3:
+            sync_list = ["aws", "s3", "sync", working_dir, input_dir]
+            process = subprocess.Popen(sync_list)
+            process.wait()
 
         # Write local stats for the unmodified files
         modified_paths = [s["s3_filename"] for s in ds_final.iter_rows()]
