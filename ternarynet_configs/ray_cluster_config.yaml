@@ -1,0 +1,35 @@
+  # cluster.yaml
+  cluster_name: my-cluster
+
+  provider:
+      type: local
+
+  auth:
+      ssh_user: ubuntu
+
+  # available_node_types:
+  #     ray.head.default:
+  #         node_config: {}
+  #         min_workers: 0
+  #         max_workers: 0
+  #     ray.worker.default:
+  #         node_config: {}
+  #         min_workers: 1
+  #         max_workers: 10
+
+  head_node_type: ray.head.default
+
+  initialization_commands:
+      - pip install -U ray
+
+  setup_commands: []
+
+  head_setup_commands: []
+
+  worker_setup_commands: []
+
+  head_start_ray_commands:
+      - ray start --head --dashboard-host=0.0.0.0 --dashboard-port=8888
+
+  worker_start_ray_commands:
+      - ray start --address=$RAY_HEAD_IP:10001

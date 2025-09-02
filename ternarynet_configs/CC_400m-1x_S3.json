@@ -1,0 +1,16 @@
+{
+    "uuid": "f12dc026-cc4a-4203-ba9f-9ba08c5945f9",
+    "name": "CC_400M-1x",
+    "creation_date": "2025_08_15-15_37_18",
+//    dataset_url": "s3://commoncrawl/contrib/datacomp/DCLM-pool/jsonl/",
+    "dataset_url": "/datasets/dclm/400m-1x",
+    "manifest_url": null,
+    "sources": [],
+    "tokenized": false,
+    "tokenizer": null,
+    "num_tokens": null,
+    "size": 29936838588460,
+    "dcnlp_commit_hash": null,
+    "dcnlp_diff": null,
+    "data_key": "jsonl.gz"
+}
