@@ -1,12 +1,15 @@
 from pathlib import Path
 import json
 import os
+import logging
 from dataclasses import dataclass
 from typing import List
 
 
 def sanitize_for_fs(s):
     return str(s).replace(".", "p").replace("/", "-")
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -89,8 +92,12 @@ for s in SCALE_CONFIG_PATHS:
     if not os.path.isdir(s):
         continue
     for p in os.listdir(s):
-        with open(os.path.join(s, p), "r") as f:
-            SCALE_CONFIGS[Path(p).stem] = Hyperparameters(**json.load(f))
+        try:
+            with open(os.path.join(s, p), "r") as f:
+                SCALE_CONFIGS[Path(p).stem] = Hyperparameters(**json.load(f))
+        except Exception as e:
+            logger.error(f"Failed to open file: {os.path.join(s, p)}")
+            raise e
 
 
 def available_scales(simple_names=False):

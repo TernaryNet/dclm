@@ -306,7 +306,7 @@ def setup_logger(name=__name__):
     stdout_handler.setLevel(logging.INFO)  # Optionally set a different level for stdout
 
     # Create a formatter and set it for the handler
-    formatter = logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+    formatter = logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - [%(filename)s:%(lineno)d] - %(message)s")
     stdout_handler.setFormatter(formatter)
 
     # Add the stdout handler to the logger

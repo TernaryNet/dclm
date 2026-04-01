@@ -32,8 +32,13 @@ def get_source_ref(source_ref_path):
 
 
 def count_tokens(manifest_url, seqlen=2049):
-    with S3Path(manifest_url).open("r") as f:
-        manifest = [json.loads(line) for line in f]
+    if manifest_url.startswith("s3://"):
+        with S3Path(manifest_url).open("r") as f:
+            manifest = [json.loads(line) for line in f]
+    else:
+        with open(manifest_url, "r") as f:
+            manifest = [json.loads(line) for line in f]
+
     num_tokens = sum(int(line["num_sequences"]) for line in manifest) * seqlen
     return num_tokens
 
@@ -53,9 +58,19 @@ def get_git_info():
     return dcnlp_commit_hash, dcnlp_diff
 
 
+def get_directory_size_pathlib(path):
+      """Get directory size using pathlib."""
+      return sum(f.stat().st_size for f in pathlib.Path(path).rglob('*') if f.is_file())
+
+
 def generate_untokenized_dataset_json(args, source_refs, base_output_path, data_key=".json.zstd"):
     sources = [{"uuid": s["uuid"], "name": s["name"]} for s in source_refs] if source_refs else []
     dcnlp_commit_hash, dcnlp_diff = get_git_info()
+
+    if args.output_dir.startswith("s3://"):
+        output_dir_size = get_s3_dir_size(args.output_dir)
+    else:
+        output_dir_size = get_directory_size_pathlib(args.output_dir)
 
     dataset_json = {
         "uuid": str(uuid.uuid4().__str__()),
@@ -67,7 +82,7 @@ def generate_untokenized_dataset_json(args, source_refs, base_output_path, data_
         "tokenized": False,
         "tokenizer": None,
         "num_tokens": None,
-        "size": get_s3_dir_size(args.output_dir),
+        "size": output_dir_size,
         "dcnlp_commit_hash": dcnlp_commit_hash,
         "dcnlp_diff": dcnlp_diff,
         "data_key": data_key,
@@ -89,6 +104,11 @@ def generate_tokenized_dataset_json(args, source_refs, data_key="json.gz"):
         with open(args.default_dataset_yaml, "r") as file:
             sampling_yaml = yaml.safe_load(file)
 
+    if args.output.startswith("s3://"):
+        output_dir_size = get_s3_dir_size(args.output)
+    else:
+        output_dir_size = get_directory_size_pathlib(args.output)
+
     dataset_json = {
         "uuid": str(uuid.uuid4().__str__()),
         "name": args.readable_name,
@@ -99,7 +119,7 @@ def generate_tokenized_dataset_json(args, source_refs, data_key="json.gz"):
         "tokenized": True,
         "tokenizer": args.tokenizer,
         "num_tokens": count_tokens(manifest_url, args.seqlen + 1),
-        "size": get_s3_dir_size(args.output),
+        "size": output_dir_size,
         "dcnlp_commit_hash": dcnlp_commit_hash,
         "dcnlp_diff": dcnlp_diff,
         "data_key": data_key,

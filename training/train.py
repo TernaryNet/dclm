@@ -99,7 +99,7 @@ if __name__ == "__main__":
     if not args.skip_train:
         from open_lm.main import main
 
-        print(f"Running with args:\n{open_lm_args}")
+        print(f"Running with open_lm_args:\n{open_lm_args}")
 
         try:
             main(open_lm_args)
@@ -120,6 +120,7 @@ if __name__ == "__main__":
 
         results_jsonl = os.path.join(exp_root, "checkpoints", "results.jsonl")
 
+        logger.info(f"{exp_root=}")
         if exp_root.startswith("s3://"):
             result = subprocess.run(
                 ["aws", "s3", "ls", os.path.join(exp_root, "checkpoints"), "--recursive"],

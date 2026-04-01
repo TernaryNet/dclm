@@ -97,6 +97,7 @@ def main(args, dcnlp_arg_names):
     if args.no_shuffle:
         tokenize_shuffle_args.append("--no_shuffle")
 
+    print(f"{tokenize_shuffle_args=}")
     tokenize_shuffle.main(tokenize_shuffle_args)
 
     dataset_json = generate_tokenized_dataset_json(args, source_refs)
@@ -104,7 +105,12 @@ def main(args, dcnlp_arg_names):
         json.dump(dataset_json, ref_file, indent=4)
     out_json_path = f"{args.output}/{pathlib.Path(args.output).name}.json"
     print(f"moving dataset json to {out_json_path}")
-    os.system(f"aws s3 cp {json_path} {out_json_path}")
+    if out_json_path.startswith("s3://"):
+        os.system(f"aws s3 cp {json_path} {out_json_path}")
+    else:
+        os.system(f"cp {json_path} {out_json_path}")
+
+    print(f"Tokenization and shuffle complete!")
 
 
 if __name__ == "__main__":
